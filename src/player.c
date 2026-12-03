@@ -18,6 +18,8 @@ Player* player_create(const char* name) {
     p->max_stamina = BASE_STAMINA;
     p->hp = p->max_hp;
     p->stamina = p->max_stamina;
+    p->attack = BASE_ATTACK;
+    p->defense = BASE_DEFENSE;
     p->gold = START_GOLD;
     p->x = p->y = 0;
     p->relic = NULL;
@@ -194,4 +196,15 @@ void player_write_diary(const Player* player, const GameState* gs) {
     fprintf(file, "\n");
     fclose(file);
     printf("Запись добавлена в %s.\n", DIARY_FILE);
+}
+int player_add_item(Player* player, int item_id) {
+    int i;
+    if (!player || item_id <= 0 || item_id >= MAX_ITEMS) return 0;
+    for (i = 0; i < INVENTORY_SIZE; i++) {
+        if (player->inventory[i] == 0) {
+            player->inventory[i] = item_id;
+            return 1;
+        }
+    }
+    return 0; /* рюкзак полон */
 }
