@@ -206,5 +206,5 @@ int player_add_item(Player* player, int item_id) {
             return 1;
         }
     }
-    return 0; /* рюкзак полон */
+    return 0;
 }
