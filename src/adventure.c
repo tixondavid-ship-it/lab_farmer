@@ -193,6 +193,21 @@ static void handle_entity_interaction(Player* player, Entity* ent,
     }
 }
 
+static void write_adventure_report(const Player* player, const GameState* gs,
+    int floor, int resources, int kills,
+    const char* reason) {
+    FILE* f = fopen(DIARY_FILE, "a");
+    if (!f) return;
+    fprintf(f, "===== ОТЧЁТ О ПОХОДЕ =====\n");
+    fprintf(f, "Фермер: %s\n", player->name);
+    fprintf(f, "День: %d, этаж: %d\n", gs->day, floor);
+    fprintf(f, "Ресурсов добыто: %d\n", resources);
+    fprintf(f, "Монстров побеждено: %d\n", kills);
+    fprintf(f, "Итог: %s\n\n", reason);
+    fclose(f);
+    printf("Отчёт записан в %s.\n", DIARY_FILE);
+}
+
 void adventure_run(Player* player, GameState* gs, int is_night) {
     Map* map;
     int  running = 1;
@@ -210,7 +225,7 @@ void adventure_run(Player* player, GameState* gs, int is_night) {
 
     printf("\n=== ПРИКЛЮЧЕНИЕ НАЧАЛОСЬ ===\n");
     printf("W/A/S/D - шаг, R - крик (ночь), Q - выйти на костре, H - сбежать (штраф 50%% золота)\n");
-        printf("Ночной лес. R подсветит окрестности.\n");
+    printf("Ночной лес. R подсветит окрестности.\n");
 
     while (running) {
         char line[MAX_LINE_LEN];
@@ -244,6 +259,8 @@ void adventure_run(Player* player, GameState* gs, int is_night) {
 
         case 'q': case 'Q':
             if (map_at_camp(map)) {
+                write_adventure_report(player, gs, floor, resources, kills,
+                    "Штатный выход у костра");
                 printf("Вы благополучно возвращаетесь домой.\n");
                 running = 0;
             }
@@ -261,6 +278,8 @@ void adventure_run(Player* player, GameState* gs, int is_night) {
             printf("Потеряно: %d золота. Остаток: %d\n", lost_gold, player->gold);
             running = 0;
         }
+        write_adventure_report(player, gs, floor, resources, kills,
+            "Паническое бегство");
         break;
 
         default:
@@ -318,7 +337,7 @@ void adventure_run(Player* player, GameState* gs, int is_night) {
                 }
             }
         }
-       
+
         if (player->hp <= 0) {
             printf("\nВы повержены в бою!\n");
             emergency = 1;
@@ -338,10 +357,15 @@ void adventure_run(Player* player, GameState* gs, int is_night) {
     }
 
     if (emergency) {
+        const char* emergency_reason = "Обморок";
+        if (player->hp <= 0)              emergency_reason = "Поражение в бою";
+        else if (player->stamina <= 0)    emergency_reason = "Истощение";
+        else if (gs->hour == NIGHT_HOUR)  emergency_reason = "Ночь застигла врасплох";
+
         player->gold /= ADV_EMERGENCY_GOLD_DIV;
+        write_adventure_report(player, gs, floor, resources, kills,
+            emergency_reason);
         printf("Неизвестно как вы оказались дома, потеря половину золота.\n");
         printf("Осталось золота: %d\n", player->gold);
     }
-
-    if (map) map_free(&map);
 }
