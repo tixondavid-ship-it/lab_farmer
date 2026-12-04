@@ -8,6 +8,7 @@ enum EntityType {
     ENT_ROCK,
     ENT_HEAL,
     ENT_MONSTER,
+    ENT_ANIMAL,
     ENT_TYPE_COUNT
 };
 
@@ -21,6 +22,7 @@ typedef struct {
     int   drop_item_id;
     int   gold_reward;
     int   is_alive;
+    int   moved_this_turn;
 } Entity;
 
 #define ENTITY_SPAWN_PERCENT   22
@@ -38,7 +40,15 @@ typedef struct {
 #define ENTITY_MONSTER_GOLD_BASE  12
 #define ENTITY_MONSTER_GOLD_STEP   5
 #define ENTITY_TROPHY_CHANCE      25
-#define ENTITY_TROPHY_ID           8 
+#define ENTITY_TROPHY_ID           8
+
+#define ANIMAL_SYMBOL          'A'
+#define ANIMAL_SPAWN_PERCENT    6     
+#define ANIMAL_MAX_COUNT        6
+#define ANIMAL_DETECT_RADIUS    3     
+#define ANIMAL_FLEE_CHANCE     85     
+#define ANIMAL_GOLD_REWARD     75
+#define ANIMAL_TROPHY_ID        5
 
 Entity* entity_generate(int width, int height, int floor,
     int hero_x, int hero_y,

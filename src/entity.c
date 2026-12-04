@@ -67,34 +67,61 @@ static void init_entity(Entity* e, int x, int y, int roll, int floor) {
     e->hp = e->max_hp;
 }
 
+static void init_animal(Entity* e, int x, int y) {
+    e->type = ENT_ANIMAL;
+    e->symbol = ANIMAL_SYMBOL;
+    e->x = x;
+    e->y = y;
+    e->hp = e->max_hp = 1;
+    e->attack = 0;
+    e->defense = 0;
+    e->gold_reward = ANIMAL_GOLD_REWARD;
+    e->drop_item_id = ANIMAL_TROPHY_ID;
+    e->is_alive = 1;
+    e->moved_this_turn = 0;
+}
+
 Entity* entity_generate(int width, int height, int floor,
     int hero_x, int hero_y,
     int camp_x, int camp_y,
     int* out_count) {
     int total = width * height;
-    int want = total * ENTITY_SPAWN_PERCENT / 100;
-    int placed = 0, attempts = 0, max_attempts;
+    int want_ent = total * ENTITY_SPAWN_PERCENT / 100;
+    int want_ani = total * ANIMAL_SPAWN_PERCENT / 100;
+    int placed_ent = 0, placed_ani = 0;
+    int attempts = 0, max_attempts, cap, x, y;
     Entity* ents;
 
-    if (want > ENTITY_MAX_COUNT) want = ENTITY_MAX_COUNT;
-    if (want < 1) { *out_count = 0; return NULL; }
+    if (want_ent > ENTITY_MAX_COUNT) want_ent = ENTITY_MAX_COUNT;
+    if (want_ani > ANIMAL_MAX_COUNT) want_ani = ANIMAL_MAX_COUNT;
+    if (want_ent < 1) want_ent = 1;
+    if (want_ani < 1) want_ani = 1;
+    cap = want_ent + want_ani;
 
-    ents = (Entity*)calloc((size_t)want, sizeof(Entity));
+    ents = (Entity*)calloc((size_t)cap, sizeof(Entity));
     if (!ents) { *out_count = 0; return NULL; }
+    max_attempts = cap * 30 + 200;
 
-    max_attempts = want * 30 + 200;
-    while (placed < want && attempts < max_attempts) {
-        int x = rand() % width;
-        int y = rand() % height;
-        attempts++;
+    while (placed_ent < want_ent && attempts < max_attempts) {
+        x = rand() % width; y = rand() % height; attempts++;
         if (x == hero_x && y == hero_y) continue;
         if (x == camp_x && y == camp_y) continue;
-        if (cell_taken(ents, placed, x, y)) continue;
-        init_entity(&ents[placed], x, y, rand() % 100, floor);
-        placed++;
+        if (cell_taken(ents, placed_ent, x, y)) continue;
+        init_entity(&ents[placed_ent], x, y, rand() % 100, floor);
+        placed_ent++;
     }
 
-    *out_count = placed;
+    attempts = 0;
+    while (placed_ani < want_ani && attempts < max_attempts) {
+        x = rand() % width; y = rand() % height; attempts++;
+        if (x == hero_x && y == hero_y) continue;
+        if (x == camp_x && y == camp_y) continue;
+        if (cell_taken(ents, placed_ent + placed_ani, x, y)) continue;
+        init_animal(&ents[placed_ent + placed_ani], x, y);
+        placed_ani++;
+    }
+
+    *out_count = placed_ent + placed_ani;
     return ents;
 }
 

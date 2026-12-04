@@ -141,6 +141,84 @@ void map_place_hero_at(Map* map, int px, int py) {
     if (bx >= 0) { map->hero_x = bx; map->hero_y = by; }
 }
 
+static int animal_can_stand(Map* map, int x, int y, int hx, int hy) {
+    if (x < 0 || x >= map->width || y < 0 || y >= map->height) return 0;
+    if (x == hx && y == hy) return 0;                 
+    if (map->grid[y][x] != CELL_EMPTY) return 0;      
+    if (entity_at(map->entities, map->entity_count, x, y)) return 0;
+    return 1;
+}
+
+static int animal_find_escape(Map* map, int ax, int ay,
+    int hx, int hy, int* ex, int* ey) {
+    static const int dx[4] = { 0, 0, -1, 1 };
+    static const int dy[4] = { -1, 1, 0, 0 };
+    int best_d = abs(ax - hx) + abs(ay - hy);
+    int found = 0, i;
+    *ex = -1; *ey = -1;
+    for (i = 0; i < 4; i++) {
+        int nx = ax + dx[i], ny = ay + dy[i];
+        int d;
+        if (!animal_can_stand(map, nx, ny, hx, hy)) continue;
+        d = abs(nx - hx) + abs(ny - hy);
+        if (d > best_d) { best_d = d; *ex = nx; *ey = ny; found = 1; }
+    }
+    return found;
+}
+
+void map_update_animals(Map* map) {
+    int y, x;
+    if (!map || !map->entities) return;
+    for (y = 0; y < map->height; y++) {
+        for (x = 0; x < map->width; x++) {
+            Entity* e = entity_at(map->entities, map->entity_count, x, y);
+            if (!e || e->type != ENT_ANIMAL || !e->is_alive) continue;
+
+            if (e->moved_this_turn) { e->moved_this_turn = 0; continue; }
+
+            if (abs(x - map->hero_x) + abs(y - map->hero_y)
+        > ANIMAL_DETECT_RADIUS) continue;
+        if (rand() % 100 >= ANIMAL_FLEE_CHANCE) continue;
+
+        {
+            int ex, ey;
+            if (animal_find_escape(map, x, y,
+                map->hero_x, map->hero_y,
+                &ex, &ey)) {
+                e->x = ex;
+                e->y = ey;
+            }
+        }
+        }
+    }
+}
+
+int map_try_catch_animal(Map* map, int tx, int ty,
+    int* out_gold, int* out_item) {
+    Entity* e = entity_at(map->entities, map->entity_count, tx, ty);
+    int ex, ey, can_escape, roll;
+
+    if (!e || e->type != ENT_ANIMAL || !e->is_alive) return CATCH_NO_ANIMAL;
+
+    can_escape = animal_find_escape(map, tx, ty,
+        map->hero_x, map->hero_y,
+        &ex, &ey);
+    roll = rand() % 100;
+
+    if (can_escape && roll < ANIMAL_FLEE_CHANCE) {
+        e->x = ex;
+        e->y = ey;
+        e->moved_this_turn = 1; 
+        return CATCH_FLED;
+    }
+
+    e->is_alive = 0;
+    e->hp = 0;
+    *out_gold = e->gold_reward;
+    *out_item = e->drop_item_id;
+    return CATCH_CAUGHT;
+}
+
 void map_remove_entity(Map* map, Entity* ent) {
     if (!map || !ent) return;
     ent->is_alive = 0;

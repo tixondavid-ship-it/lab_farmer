@@ -23,6 +23,10 @@
 #define MOVE_OK      1
 #define MOVE_EXIT    2
 
+#define CATCH_NO_ANIMAL  0
+#define CATCH_FLED       1
+#define CATCH_CAUGHT     2
+
 typedef struct {
     char** grid;
     char** revealed;
@@ -46,5 +50,8 @@ int   map_at_camp(const Map* map);
 void  map_shout(Map* map);
 void  map_place_hero_at(Map* map, int px, int py);
 void map_remove_entity(Map* map, Entity* ent);
+void map_update_animals(Map* map);
+int  map_try_catch_animal(Map* map, int tx, int ty,
+    int* out_gold, int* out_item);
 
 #endif // MAP_H
