@@ -15,6 +15,8 @@
 #define ADV_GREED_STEP_STAMINA   2
 #define ADV_SWIFT_FLOOR_STAMINA  1
 #define ADV_TROLL_HP_PER_STEP    1
+#define ADV_INTERACT_STAMINA  2
+#define ADV_COMBAT_MAX_ROUNDS 50
 
 void adventure_run(Player* player, GameState* gs, int is_night);
 

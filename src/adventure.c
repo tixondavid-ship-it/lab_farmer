@@ -104,12 +104,102 @@ static void handle_floor_transition(Player* player, GameState* gs,
     if (night_hit)
         printf("Время достигает 02:00...\n");
 }
+static void handle_entity_interaction(Player* player, Entity* ent,
+    GameState* gs, Map* map,
+    int dx, int dy,
+    char* last_event, size_t ev_size,
+    int* resources, int* kills) {
+    player->stamina -= ADV_INTERACT_STAMINA;
+    if (player->stamina < 0) player->stamina = 0;
+
+    switch (ent->type) {
+    case ENT_TREE:
+    case ENT_ROCK: {
+        int dmg = entity_damage(player->attack, ent->defense);
+        ent->hp -= dmg;
+        if (ent->hp <= 0) {
+            ent->hp = 0;
+            map_remove_entity(map, ent);
+            if (player_add_item(player, ent->drop_item_id)) {
+                snprintf(last_event, ev_size,
+                    "Добыто: %s (урон %d, объект разрушен)",
+                    gs->item_names[ent->drop_item_id], dmg);
+                (*resources)++;
+            }
+            else {
+                snprintf(last_event, ev_size,
+                    "Рюкзак полон! %s утерян.",
+                    gs->item_names[ent->drop_item_id]);
+            }
+        }
+        else {
+            snprintf(last_event, ev_size,
+                "Урон %d, осталось прочности %d/%d",
+                dmg, ent->hp, ent->max_hp);
+        }
+        break;
+    }
+    case ENT_HEAL: {
+        int before_hp = player->hp, before_st = player->stamina;
+        player->hp += ENTITY_HEAL_HP;
+        if (player->hp > player->max_hp) player->hp = player->max_hp;
+        player->stamina += ENTITY_HEAL_STAMINA;
+        if (player->stamina > player->max_stamina)
+            player->stamina = player->max_stamina;
+        map_remove_entity(map, ent);
+        map->hero_x += dx;
+        map->hero_y += dy;
+        snprintf(last_event, ev_size, "Собрано: +%d HP, +%d St",
+            player->hp - before_hp, player->stamina - before_st);
+        break;
+    }
+    case ENT_MONSTER: {
+        int round = 0;
+        while (player->hp > 0 && ent->is_alive &&
+            round < ADV_COMBAT_MAX_ROUNDS) {
+            int dmg_to_mon = entity_damage(player->attack, ent->defense);
+            int dmg_to_hero = entity_damage(ent->attack, player->defense);
+            round++;
+            ent->hp -= dmg_to_mon;
+            printf("  Раунд %d: вы наносите %d урона (у монстра %d/%d HP)\n",
+                round, dmg_to_mon, ent->hp > 0 ? ent->hp : 0, ent->max_hp);
+            if (ent->hp <= 0) { ent->hp = 0; break; }
+            player->hp -= dmg_to_hero;
+            printf("           монстр наносит вам %d урона (%d/%d HP)\n",
+                dmg_to_hero, player->hp > 0 ? player->hp : 0,
+                player->max_hp);
+            if (player->hp <= 0) { player->hp = 0; break; }
+        }
+        if (ent->hp <= 0) {
+            int got_trophy = 0;
+            map_remove_entity(map, ent);
+            player->gold += ent->gold_reward;
+            (*kills)++;
+            if (rand() % 100 < ENTITY_TROPHY_CHANCE)
+                got_trophy = player_add_item(player, ENTITY_TROPHY_ID);
+            snprintf(last_event, ev_size,
+                "Монстр побеждён! +%d золота%s",
+                ent->gold_reward,
+                got_trophy ? ", трофей в рюкзаке" : "");
+        }
+        else {
+            snprintf(last_event, ev_size,
+                "Монстр одолел вас! HP: %d/%d", player->hp, player->max_hp);
+        }
+        break;
+    }
+    default:
+        snprintf(last_event, ev_size, "Неизвестный объект.");
+    }
+}
 
 void adventure_run(Player* player, GameState* gs, int is_night) {
     Map* map;
     int  running = 1;
     int  emergency = 0;
     int  floor = 1;
+    int  resources = 0, kills = 0;
+    char last_event[MAX_LINE_LEN] = "Добро пожаловать в лес!";
 
     if (!player) { printf("Сначала создайте персонажа.\n"); return; }
     if (player->stamina <= 0) { printf("Нет сил для приключения.\n"); return; }
@@ -181,37 +271,58 @@ void adventure_run(Player* player, GameState* gs, int is_night) {
         if (!move_attempt) continue;
 
         {
-            int result = map_move(map, dx, dy);
-            if (result == MOVE_BLOCKED) {
-                printf("Препятствие.\n");
-            }
-            else if (result == MOVE_OK) {
-                int cost = player_step_cost(player);
-                player->stamina -= cost;
-                if (player->stamina < 0) player->stamina = 0;
+            int tx = map->hero_x + dx;
+            int ty = map->hero_y + dy;
 
-                if (player->relic && player->relic->effect == RELIC_TROLL_STONE) {
-                    player->hp += ADV_TROLL_HP_PER_STEP;
-                    if (player->hp > player->max_hp) player->hp = player->max_hp;
-                }
-
-                if (map->is_night && map->reveal_steps_left > 0) {
-                    int i;
-                    map->reveal_steps_left--;
-                    if (map->reveal_steps_left == 0) {
-                        for (i = 0; i < map->height; i++)
-                            memset(map->revealed[i], 0,
-                                (size_t)map->width);
-                        printf("Темнота снова сгущается...\n");
-                    }
-                }
-            }
-            else if (result == MOVE_EXIT) {
+            if (tx < 0 || tx >= map->width || ty < 0 || ty >= map->height) {
                 handle_floor_transition(player, gs, &floor,
                     &map->hero_x, &map->hero_y, dx, dy, is_night, &map);
                 if (!map) { running = 0; break; }
+                snprintf(last_event, sizeof(last_event),
+                    "Новый этаж: %d", floor);
                 continue;
             }
+
+            {
+                Entity* ent = entity_at(map->entities,
+                    map->entity_count, tx, ty);
+                if (ent) {
+                    handle_entity_interaction(player, ent, gs, map,
+                        dx, dy, last_event, sizeof(last_event),
+                        &resources, &kills);
+                }
+                else {
+                    int r = map_move(map, dx, dy);
+                    if (r == MOVE_OK) {
+                        int cost = player_step_cost(player);
+                        player->stamina -= cost;
+                        if (player->stamina < 0) player->stamina = 0;
+                        if (player->relic &&
+                            player->relic->effect == RELIC_TROLL_STONE) {
+                            player->hp += ADV_TROLL_HP_PER_STEP;
+                            if (player->hp > player->max_hp)
+                                player->hp = player->max_hp;
+                        }
+                        if (map->is_night && map->reveal_steps_left > 0) {
+                            int i;
+                            map->reveal_steps_left--;
+                            if (map->reveal_steps_left == 0) {
+                                for (i = 0; i < map->height; i++)
+                                    memset(map->revealed[i], 0,
+                                        (size_t)map->width);
+                                snprintf(last_event, sizeof(last_event),
+                                    "Темнота снова сгущается...");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+       
+        if (player->hp <= 0) {
+            printf("\nВы повержены в бою!\n");
+            emergency = 1;
+            running = 0;
         }
 
         if (player->stamina <= 0) {
